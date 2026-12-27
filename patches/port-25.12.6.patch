@@ -1,0 +1,286 @@
+SPDX-License-Identifier: GPL-2.0-only
+Upstream context retains its original licenses; the new DTS retains its dual SPDX identifier.
+
+diff --git a/target/linux/ramips/image/mt7621.mk b/target/linux/ramips/image/mt7621.mk
+index 1b6360b..bcb361e 100644
+--- a/target/linux/ramips/image/mt7621.mk
++++ b/target/linux/ramips/image/mt7621.mk
+@@ -3891,3 +3891,19 @@ define Device/zyxel_wsm20
+   KERNEL_INITRAMFS := kernel-bin | lzma | fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb | znet-header V1.00(ABZF.0)C0
+ endef
+ TARGET_DEVICES += zyxel_wsm20
++
++define Device/tianyisc_ty-6205m
++  $(Device/nand)
++  DEVICE_VENDOR := Tianyi
++  DEVICE_MODEL := TY-6205M
++  IMAGE_SIZE := 32768k
++  KERNEL_SIZE := 4096k
++  KERNEL_LOADADDR := 0x82000000
++  KERNEL := kernel-bin | relocate-kernel $(loadaddr-y) | lzma | \
++	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
++  IMAGES += factory.bin
++  IMAGE/factory.bin := append-kernel | pad-to 4096k | append-rootfs | \
++	pad-to 14336k | check-size
++  DEVICE_PACKAGES := kmod-mt7915-firmware kmod-mt7916-firmware kmod-usb3
++endef
++TARGET_DEVICES += tianyisc_ty-6205m
+diff --git a/target/linux/ramips/mt7621/base-files/etc/board.d/02_network b/target/linux/ramips/mt7621/base-files/etc/board.d/02_network
+index dc5ddad..4dac995 100644
+--- a/target/linux/ramips/mt7621/base-files/etc/board.d/02_network
++++ b/target/linux/ramips/mt7621/base-files/etc/board.d/02_network
+@@ -7,6 +7,9 @@ ramips_setup_interfaces()
+ 	local board="$1"
+ 
+ 	case $board in
++	tianyisc,ty-6205m)
++		ucidef_set_interface_lan "wan lan1 lan2 lan3 lan4"
++		;;
+ 	alfa-network,ax1800rm|\
+ 	ampedwireless,ally-r1900k|\
+ 	asus,rt-ax53u|\
+diff --git a/target/linux/ramips/mt7621/base-files/lib/upgrade/platform.sh b/target/linux/ramips/mt7621/base-files/lib/upgrade/platform.sh
+--- a/target/linux/ramips/mt7621/base-files/lib/upgrade/platform.sh
++++ b/target/linux/ramips/mt7621/base-files/lib/upgrade/platform.sh
+@@ -15,6 +15,10 @@ platform_check_image() {
+ 	[ "$#" -gt 1 ] && return 1
+ 
+ 	case "$board" in
++	tianyisc,ty-6205m)
++		echo "TY-6205M: sysupgrade disabled; use the documented RAM rescue path." >&2
++		return 74
++		;;
+ 	buffalo,wsr-2533dhpl2|\
+ 	buffalo,wsr-2533dhpls)
+ 		buffalo_check_image "$board" "$magic" "$1" || return 1
+@@ -27,7 +31,11 @@
+ platform_do_upgrade() {
+ 	local board=$(board_name)
+ 
+ 	case "$board" in
++	tianyisc,ty-6205m)
++		echo "TY-6205M: sysupgrade disabled; refusing all firmware writes." >&2
++		exit 1
++		;;
+ 	alfa-network,quad-e4g)
+ 		[ "$(fw_printenv -n dual_image 2>/dev/null)" = "1" ] &&\
+ 		[ -n "$(find_mtd_part backup)" ] && {
+diff --git a/target/linux/ramips/mt7621/config-6.12 b/target/linux/ramips/mt7621/config-6.12
+--- a/target/linux/ramips/mt7621/config-6.12
++++ b/target/linux/ramips/mt7621/config-6.12
+@@ -13,7 +13,7 @@ CONFIG_CLK_MT7621=y
+ CONFIG_CLOCKSOURCE_WATCHDOG=y
+ CONFIG_CLOCKSOURCE_WATCHDOG_MAX_SKEW_US=100
+ CONFIG_CLONE_BACKWARDS=y
+-CONFIG_CMDLINE="rootfstype=squashfs,jffs2"
++CONFIG_CMDLINE="console=ttyS0,115200 panic=1"
+ CONFIG_CMDLINE_BOOL=y
+ # CONFIG_CMDLINE_OVERRIDE is not set
+ CONFIG_COMMON_CLK=y
+@@ -318,3 +318,4 @@ CONFIG_ZLIB_INFLATE=y
+ CONFIG_ZSTD_COMMON=y
+ CONFIG_ZSTD_COMPRESS=y
+ CONFIG_ZSTD_DECOMPRESS=y
++# CONFIG_MTD_SPLIT_SQUASHFS_ROOT is not set
+diff --git a/target/linux/ramips/dts/mt7621_tianyisc_ty-6205m.dts b/target/linux/ramips/dts/mt7621_tianyisc_ty-6205m.dts
+new file mode 100644
+--- /dev/null
++++ b/target/linux/ramips/dts/mt7621_tianyisc_ty-6205m.dts
+@@ -0,0 +1,197 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
++// Unit-specific MAC addresses are not embedded.
++
++#include "mt7621.dtsi"
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
++
++/ {
++	compatible = "tianyisc,ty-6205m", "mediatek,mt7621-soc";
++	model = "Tianyi TY-6205M";
++
++	memory@0 {
++		device_type = "memory";
++		reg = <0x0 0x10000000>;
++	};
++
++	aliases {
++		led-boot = &led_status;
++		led-failsafe = &led_status;
++		led-running = &led_status;
++		led-upgrade = &led_status;
++		label-mac-device = &gmac0;
++	};
++
++	chosen {
++		bootargs = "console=ttyS0,115200 panic=1";
++	};
++
++	keys {
++		compatible = "gpio-keys";
++
++		key-reset {
++			label = "reset";
++			gpios = <&gpio 18 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_RESTART>;
++			debounce-interval = <60>;
++		};
++
++		key-wps {
++			label = "wps";
++			gpios = <&gpio 4 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_WPS_BUTTON>;
++			debounce-interval = <60>;
++		};
++	};
++
++	leds {
++		compatible = "gpio-leds";
++
++		led_status: status {
++			color = <LED_COLOR_ID_RED>;
++			function = LED_FUNCTION_STATUS;
++			gpios = <&gpio 8 GPIO_ACTIVE_LOW>;
++		};
++
++		led_blue: blue {
++			color = <LED_COLOR_ID_BLUE>;
++			function = LED_FUNCTION_WAN;
++			gpios = <&gpio 6 GPIO_ACTIVE_LOW>;
++		};
++
++		led_green: green {
++			color = <LED_COLOR_ID_GREEN>;
++			function = LED_FUNCTION_WLAN;
++			gpios = <&gpio 7 GPIO_ACTIVE_LOW>;
++		};
++	};
++};
++
++&nand {
++	status = "okay";
++
++	partitions {
++		compatible = "fixed-partitions";
++		#address-cells = <1>;
++		#size-cells = <1>;
++
++		partition@0 {
++			label = "bootloader";
++			reg = <0x0 0x80000>;
++			read-only;
++		};
++
++		partition@80000 {
++			label = "config";
++			reg = <0x80000 0x40000>;
++		};
++
++		partition@c0000 {
++			label = "product";
++			reg = <0xc0000 0x40000>;
++			read-only;
++		};
++
++		partition@100000 {
++			label = "factory";
++			reg = <0x100000 0x80000>;
++			read-only;
++
++			nvmem-layout {
++				compatible = "fixed-layout";
++				#address-cells = <1>;
++				#size-cells = <1>;
++
++				eeprom_factory_0: eeprom@0 {
++					reg = <0x0 0x1000>;
++				};
++			};
++		};
++
++		partition@180000 {
++			label = "kernel";
++			reg = <0x180000 0x400000>;
++		};
++
++		partition@580000 {
++			label = "rootfs";
++			reg = <0x580000 0xA00000>;
++		};
++
++		partition@f80000 {
++			label = "data";
++			reg = <0xf80000 0x7080000>;
++		};
++	};
++};
++
++&pcie {
++	status = "okay";
++};
++
++&pcie0 {
++	status = "okay";
++
++	/* MT7916, firmware and EEPROM come from the driver defaults */
++	wifi@0,0 {
++		compatible = "mediatek,mt76";
++		reg = <0x0000 0 0 0 0>;
++		mediatek,disable-radar-background;
++	};
++};
++
++&pcie1 {
++	status = "okay";
++
++	/* MT7915: the factory partition holds its EEPROM at offset 0 */
++	wifi@0,0 {
++		compatible = "mediatek,mt76";
++		reg = <0x0000 0 0 0 0>;
++		nvmem-cells = <&eeprom_factory_0>;
++		nvmem-cell-names = "eeprom";
++		mediatek,disable-radar-background;
++	};
++};
++
++&gmac1 {
++	status = "okay";
++	label = "wan";
++	phy-handle = <&ethphy4>;
++};
++
++&ethphy4 {
++	/delete-property/ interrupts;
++};
++
++&switch0 {
++	ports {
++		port@0 {
++			status = "okay";
++			label = "lan1";
++		};
++
++		port@1 {
++			status = "okay";
++			label = "lan2";
++		};
++
++		port@2 {
++			status = "okay";
++			label = "lan3";
++		};
++
++		port@3 {
++			status = "okay";
++			label = "lan4";
++		};
++	};
++};
++
++&state_default {
++	gpio {
++		groups = "i2c", "uart2", "uart3", "jtag", "wdt";
++		function = "gpio";
++	};
++};
